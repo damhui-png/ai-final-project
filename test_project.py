@@ -1,10 +1,11 @@
 """가계부 정제 규칙과 14주차 수정 후의 분석 결과를 검증한다."""
+import csv
 from pathlib import Path
 
 import pytest
 
 import config
-from main import 읽기, 정제, 분석하고_출력하기
+from main import main, 읽기, 정제, 분석하고_출력하기
 
 
 가계부 = config.DOMAINS["가계부"]
@@ -83,3 +84,43 @@ def test_가계부_분석_결과가_유지된다(capsys):
     assert ["식비", "21", "건"] in 줄목록
     assert ["식비", "100,000", "원"] in 줄목록
     assert "전체 평균: 30864.8 원" in 출력
+
+
+def test_식비만_찾는다(capsys):
+    main(["가계부", "--find", " 식비 "])
+    출력 = capsys.readouterr().out
+    assert "[식비 검색 결과]" in 출력
+    assert "합계: 559,905 원" in 출력
+    assert "건수: 21 건" in 출력
+    assert "최댓값: 100,000 원" in 출력
+    assert "평균: 26,662.1 원" in 출력
+    assert "교통" not in 출력
+
+
+def test_없는_분류는_안내하고_파일을_만들지_않는다(tmp_path, capsys):
+    경로 = tmp_path / "결과.csv"
+    with pytest.raises(SystemExit) as 오류:
+        main(["--find", "없는분류", "--export", str(경로)])
+    assert 오류.value.code == 2
+    assert "일치하는 분류가 없습니다" in capsys.readouterr().err
+    assert not 경로.exists()
+
+
+def test_전체_집계표를_합계순으로_저장한다(tmp_path):
+    경로 = tmp_path / "결과.csv"
+    main(["--export", str(경로)])
+    with 경로.open(encoding="utf-8-sig", newline="") as 파일:
+        표 = list(csv.reader(파일))
+    assert 표[0] == ["분류", "합계", "건수", "최댓값"]
+    assert [행[0] for 행 in 표[1:]] == ["교통", "통신", "생활", "식비", "문화"]
+    assert sum(int(행[1]) for 행 in 표[1:]) == 3_086_483
+    assert sum(int(행[2]) for 행 in 표[1:]) == 100
+    assert 표[1] == ["교통", "750180", "21", "100000"]
+
+
+def test_검색한_분류만_저장한다(tmp_path):
+    경로 = tmp_path / "식비.csv"
+    main(["--find", "식비", "--export", str(경로)])
+    with 경로.open(encoding="utf-8-sig", newline="") as 파일:
+        표 = list(csv.reader(파일))
+    assert 표 == [["분류", "합계", "건수", "최댓값"], ["식비", "559905", "21", "100000"]]
